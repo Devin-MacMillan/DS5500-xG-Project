@@ -40,6 +40,7 @@ print()
 # data from a single match
 match_18245_data = sb.events(match_id = 18245) # match_id=18245 is for Real Madrid vs Liverpool in UCL final 2019
 print("This test data is from Real Madrid vs Liverpool in UCL final 2019.")
+print()
 # event raw file: https://raw.githubusercontent.com/hudl/open-data/refs/heads/master/data/events/18245.json
 """
 print(type(match_18245_data))
