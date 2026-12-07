@@ -74,8 +74,8 @@ print()
 # drop all attributes unrelated to shots
 # shot_only_relevant_attributes = shots_with_all_attributes[["location", "match_id", "minute", "second", "play_pattern", "player", "player_id", "position", "related_events", "shot_aerial_won", "shot_body_part", "shot_end_location", "shot_first_time", "shot_freeze_frame", "shot_key_pass_id", "shot_one_on_one", "shot_outcome", "shot_redirect", "shot_statsbomb_xg", "shot_technique", "shot_type", "team", "team_id", "timestamp", "under_pressure"]]
 # shot_only_relevant_attributes = shots_with_all_attributes[["match_id", "timestamp", "minute", "second", "team_id", "team", "player_id", "player", "position", "location", "play_pattern", "shot_aerial_won", "shot_body_part", "shot_end_location", "shot_first_time", "shot_freeze_frame", "shot_key_pass_id", "shot_one_on_one", "shot_outcome", "shot_redirect", "shot_statsbomb_xg", "shot_technique", "shot_type", "under_pressure", "related_events"]]
-shot_only_relevant_attributes = shots_with_all_attributes[["match_id", "timestamp", "team_id", "team", "player_id", "player", "position", "play_pattern", "location", "shot_end_location", "shot_aerial_won", "shot_body_part", "shot_first_time", "shot_one_on_one", "shot_type", "shot_technique", "under_pressure", "shot_redirect", "shot_statsbomb_xg", "shot_outcome", "shot_key_pass_id", "shot_freeze_frame", "related_events"]]
-
+relevant_shot_attributes = ["match_id", "timestamp", "team_id", "team", "player_id", "player", "position", "play_pattern", "location", "shot_end_location", "shot_aerial_won", "shot_body_part", "shot_first_time", "shot_one_on_one", "shot_type", "shot_technique", "under_pressure", "shot_redirect", "shot_statsbomb_xg", "shot_outcome", "shot_key_pass_id", "shot_freeze_frame", "related_events"]
+shot_only_relevant_attributes = shots_with_all_attributes[relevant_shot_attributes]
 print("Shots (cleaned): \n", shot_only_relevant_attributes.head(15))
 print()
 
