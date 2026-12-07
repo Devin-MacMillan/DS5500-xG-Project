@@ -82,7 +82,7 @@ else:
 
 
 # downloads the missing seasons of data, used AI help for loop/time code once more
-for _, row in top_n_seasons.iterrows():
+for _, row in to_download.iterrows():
     print(f"Downloading {row["competition_name"]} {row["season_name"]} {row["num_matches"]} matches")
 
     season_start_time = time.time()
