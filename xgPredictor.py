@@ -100,7 +100,7 @@ for _, row in top_n_seasons.iterrows():
     pd.concat(current_season_shots, ignore_index = True).to_pickle(single_season_shot_file(row))
 
     # prints out time taken for the current season
-    print(f"Download finished in {time.time() - season_start_time / 60:.2f} minutes")
+    print(f"Download finished in {(time.time() - season_start_time) / 60:.2f} minutes")
 
 
 # loads the chosen seasons into a single dataframe for training the model
