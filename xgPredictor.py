@@ -28,7 +28,7 @@ pd.set_option('display.width', None)
 
 
 # set constant variables for number of training leagues and folder to store per-season data
-NUM_SEASONS = 5
+NUM_SEASONS = 15
 SAVE_FOLDER = "shot_data"
 os.makedirs(SAVE_FOLDER, exist_ok = True)
 
@@ -56,3 +56,58 @@ else:
     competitions.to_pickle(competitions_with_match_counts_filepath)
 
 top_n_seasons = competitions.sort_values("num_matches", ascending=False).head(NUM_SEASONS)
+
+
+# estimate the time to download remaining seasons' worth of data
+is_missing_season = []
+for _, row in top_n_seasons.iterrows():
+    already_saved = os.path.exists(single_season_shot_file(row))
+    is_missing_season.append(not already_saved)
+to_download = top_n_seasons[is_missing_season]
+
+# checks if all seasons are already saved. used AI help with loop/timing code
+if to_download.empty:
+    print("All seasons are already downloaded")
+else:
+    # estimate time required to download additional seasons
+    print("Need to download some seasons")
+    start_time = time.time()
+    sb.events(match_id = 18245) # maybe change, just copied it from my earlier test in connectToStatsbomb.py
+    time_per_match = time.time() - start_time
+    total_matches_to_download = to_download["num_matches"].sum()
+    print(f"{time_per_match:.2f} seconds per match. {total_matches_to_download} matches to download.")
+    print(f"Estimated time to download: roughly {time_per_match * total_matches_to_download / 60:.0f} minutes.")
+
+
+
+
+# downloads the missing seasons of data, used AI help for loop/time code once more
+for _, row in top_n_seasons.iterrows():
+    print(f"Downloading {row["competition_name"]} {row["season_name"]} {row["num_matches"]} matches")
+
+    season_start_time = time.time()
+
+    current_season_matches = sb.matches(competition_id = row["competition_id"], season_id = row["season_id"])
+    current_season_shots = []
+    for id in current_season_matches["match_id"]:
+        match_events = sb.events(match_id = id)
+        match_shots = match_events[match_events["type"] == "Shot"].copy()
+        match_shots["shot_id"] = id
+        current_season_shots.append(match_shots)
+
+    # combines dataframes of each match's shots into a single one for the whole season, renumbers
+    # the indices from zero, then saves the dataframe to that season's file
+    pd.concat(current_season_shots, ignore_index = True).to_pickle(single_season_shot_file(row))
+
+    # prints out time taken for the current season
+    print(f"Download finished in {time.time() - season_start_time / 60:.2f} minutes")
+
+
+# loads the chosen seasons into a single dataframe for training the model
+all_season_shots = []
+for _, row in top_n_seasons.iterrows():
+    single_season_all_shots = pd.read_pickle(single_season_shot_file(row))
+    all_season_shots.append(single_season_all_shots)
+all_shots = pd.concat(all_season_shots, ignore_index = True)
+
+
