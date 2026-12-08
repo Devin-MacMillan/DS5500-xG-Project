@@ -109,6 +109,8 @@ for _, row in to_download.iterrows():
 all_season_shots = []
 for _, row in top_n_seasons.iterrows():
     single_season_all_shots = pd.read_pickle(single_season_shot_file(row))
+    single_season_all_shots["competition_id"] = row["competition_id"] # NOTE: Added competition ID and season ID for later sample filtering
+    single_season_all_shots["season_id"] = row["season_id"]
     all_season_shots.append(single_season_all_shots)
 all_shots = pd.concat(all_season_shots, ignore_index = True)
 
@@ -150,6 +152,12 @@ shots_df_no_pen = shots_df[shots_df["shot_type"] != "Penalty"].copy()
 
 # Test print
 
-print(shots_df_no_pen[["match_id", "minute", "team", "player", "position", "shot_type", "shot_outcome",
-          "is_home", "is_goal", "prior_shots_in_match", "has_scored_in_match"]].head(20))
+#print(shots_df_no_pen[["match_id", "minute", "team", "player", "position", "shot_type", "shot_outcome", "is_home", "is_goal", "prior_shots_in_match", "has_scored_in_match"]].head(20))
 
+# Create df with only complete seasons (i.e. no seasons that only follow one team)
+
+sample_shots_df = shots_df_no_pen[(shots_df_no_pen["season_id"] == 27) & (shots_df_no_pen["competition_id"].isin([11, 2, 12, 7]))].copy()
+
+# Test print
+
+print(sample_shots_df[["competition_id", "season_id", "match_id", "home_team", "away_team", "minute", "team", "player", "shot_type", "shot_outcome"]])
