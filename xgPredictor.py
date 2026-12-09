@@ -163,4 +163,4 @@ sample_shots_df = shots_df_no_pen[(shots_df_no_pen["season_id"] == 27) & (shots_
 print(sample_shots_df[["competition_id", "season_id", "match_id", "home_team", "away_team", "minute", "team", "player", "shot_type", "shot_outcome"]])
 
 # Used to access df in other files
-sample_shots_df.to_pickle(os.path.join(SAVE_FOLDER, "full_league_shots.pkl"))
+sample_shots_df.to_pickle(os.path.join(SAVE_FOLDER, "complete_season_shots.pkl"))
