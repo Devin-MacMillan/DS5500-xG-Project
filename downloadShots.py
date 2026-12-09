@@ -1,4 +1,4 @@
-# xgPredictor.py
+# downloadShots.py
 
 # NOTE: NOT READY TO DO MUCH YET, BUT FIGURED I'D UPLOAD TO SHOW WHAT I'M WORKING ON
 
