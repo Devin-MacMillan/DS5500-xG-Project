@@ -1,7 +1,19 @@
 """
 Preprocessing.py: Preprocesses df from xgPredictor.py for featureSelection.py.
 
+Feature Engineering:
+- Adds location-based features angle and distance
+- Adds player shot info, prior_shots_in_match and has_scored_in_match
+- Condenses position into new player_role attribute
+- Adds is_goal binary attribute to serve as output for training
 
+Data Cleaning:
+- Fills NaN values of binary and categorical attributes
+- Drops penalty kicks
+- Drops attributes related to other event types (not used by type=Shot)
+- Drops attributes that are unlikely to be used going forward
+
+Saves result as preprocessed_shots_df.pkl
 """
 
 # import statements
@@ -39,10 +51,6 @@ CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_p
 UNNEEDED_COLUMNS = ["type", "timestamp", "duration", "off_camera", "period", "position", 
                     "shot_outcome","shot_end_location", "shot_deflected", "shot_saved_off_target", 
                     "shot_saved_to_post", "out"]
-
-# NOTE: 
-# Unused features: shot_outcome, shot_end_location, shot_statsbomb_xg, shot_deflected
-# Features to add: player position
 
 # Dictionary to condense specific positions into roles
 ROLES = {
@@ -217,8 +225,7 @@ def main():
 
     check_result(shots_df)
 
-    print(shots_df.columns.tolist())
-    print(shots_df.sample(n = 3))
+    #print(shots_df.columns.tolist())
 
     # Used to access df in other files
     shots_df.to_pickle(os.path.join("shot_data", "preprocessed_shots_df.pkl"))
