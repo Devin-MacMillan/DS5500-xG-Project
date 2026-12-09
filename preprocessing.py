@@ -1,5 +1,5 @@
 """
-Preprocessing.py: Preprocesses df from xgPredictor.py for featureSelection.py.
+Preprocessing.py: Preprocesses df from downloadShots.py for featureSelection.py.
 
 Feature Engineering:
 - Adds location-based features angle and distance
