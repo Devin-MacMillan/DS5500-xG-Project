@@ -115,5 +115,5 @@ for _, row in top_n_seasons.iterrows():
 all_shots = pd.concat(all_season_shots, ignore_index = True)
 
 # Used to access df in other files
-all_shots.to_pickle(os.path.join("shot_data", "all_shots.pkl"))
+all_shots.to_pickle(os.path.join(SAVE_FOLDER, "all_shots.pkl"))
 
