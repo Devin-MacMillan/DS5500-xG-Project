@@ -52,6 +52,10 @@ UNNEEDED_COLUMNS = ["type", "timestamp", "duration", "off_camera", "period", "po
                     "shot_outcome","shot_end_location", "shot_deflected", "shot_saved_off_target", 
                     "shot_saved_to_post", "out"]
 
+# Complete men's league seasons (every team included): La Liga, Premier League, Serie A, Ligue 1 2015/16
+# Stored as (competition_id, season_id) pairs
+COMPLETE_SEASONS = [(11, 27), (2, 27), (12, 27), (7, 27)]
+
 # Dictionary to condense specific positions into roles
 ROLES = {
     # Forwards
@@ -130,6 +134,13 @@ def add_player_role(shots_df):
 # PREPROCESSING
 # =====================================================================
 
+def keep_complete_seasons(shots_df):
+    # Keep only shots whose (competition_id, season_id) pair is a complete season
+    season_pairs = shots_df.set_index(["competition_id", "season_id"]).index
+    shots_df = shots_df[season_pairs.isin(COMPLETE_SEASONS)].copy()
+
+    return shots_df
+
 def drop_non_shot_attributes(shots_df):
     # Drop columns that are empty for every shot, these are usually related to other event types
     shots_df = shots_df.dropna(axis = 1, how = "all")
@@ -170,6 +181,9 @@ def transform_categorical_features(shots_df):
 # =====================================================================
 
 def check_result(shots_df):
+
+    # Check number of seasons kept
+    print("Number of seasons kept:", shots_df[["competition_id", "season_id"]].drop_duplicates().shape[0])
 
     # Check drop_non_shot_attributes(shots_df) worked 
     always_empty = shots_df.columns[shots_df.isna().all()].tolist()
@@ -213,7 +227,8 @@ def main():
 
     shots_df = pd.read_pickle(SHOTS_FILE)
 
-    # Add features
+    # Preprocessing
+    shots_df = keep_complete_seasons(shots_df)
     shots_df = drop_non_shot_attributes(shots_df)
     shots_df = add_match_info(shots_df)
     shots_df = add_prior_shots_info(shots_df)
@@ -228,7 +243,7 @@ def main():
     #print(shots_df.columns.tolist())
 
     # Used to access df in other files
-    shots_df.to_pickle(os.path.join("shot_data", "preprocessed_shots_df.pkl"))
+    shots_df.to_pickle(os.path.join("shot_data", "shots_df.pkl"))
 
 
 if __name__ == "__main__":
