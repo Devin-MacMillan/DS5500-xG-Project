@@ -33,7 +33,12 @@ NUMERIC_FEATURES = ["distance", "angle", "minute", "prior_shots_in_match"]
 BINARY_FEATURES = ["is_home", "has_scored_in_match", "shot_first_time", "shot_one_on_one",
                    "shot_aerial_won", "under_pressure", "shot_open_goal", "shot_redirect",
                    "shot_follows_dribble"]
-CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern"]
+CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern", "player_role"]
+
+# Columns that are not needed AFTER feature engineering
+UNNEEDED_COLUMNS = ["type", "timestamp", "duration", "off_camera", "period", "position", 
+                    "shot_outcome","shot_end_location", "shot_deflected", "shot_saved_off_target", 
+                    "shot_saved_to_post", "out"]
 
 # NOTE: 
 # Unused features: shot_outcome, shot_end_location, shot_statsbomb_xg, shot_deflected
@@ -130,6 +135,12 @@ def drop_penalties(shots_df):
 
     return shots_df
 
+def drop_unneeded_attributes(shots_df):
+    # Drop attributes that are not needed AFTER other feature engineering has concluded
+    shots_df = shots_df.drop(columns = UNNEEDED_COLUMNS, errors = "ignore")
+
+    return shots_df
+
 def transform_categorical_features(shots_df):
 
     # StatsBomb leaves True/False columns empty (NaN) when the answer is False
@@ -185,7 +196,7 @@ def check_result(shots_df):
         if feature in shots_df.columns and shots_df[feature].isna().sum() > 0:
             cat_check = False
     print("Successfully filled categorical features:", cat_check)
-    
+
 # =====================================================================
 # MAIN
 # =====================================================================
@@ -202,10 +213,16 @@ def main():
     shots_df = add_player_role(shots_df)
     shots_df = drop_penalties(shots_df)
     shots_df = transform_categorical_features(shots_df)
+    shots_df = drop_unneeded_attributes(shots_df)
 
     check_result(shots_df)
+
     print(shots_df.columns.tolist())
-    #print(shots_df.sample(n = 3))
+    print(shots_df.sample(n = 3))
+
+    # Used to access df in other files
+    shots_df.to_pickle(os.path.join("shot_data", "preprocessed_shots_df.pkl"))
+
 
 if __name__ == "__main__":
     main()
