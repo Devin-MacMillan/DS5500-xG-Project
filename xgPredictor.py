@@ -114,53 +114,6 @@ for _, row in top_n_seasons.iterrows():
     all_season_shots.append(single_season_all_shots)
 all_shots = pd.concat(all_season_shots, ignore_index = True)
 
-# Feature engineering for training df
-
-# Home/away
-
-# Store home/away teams as match_info
-season_matches = []
-for _, row in top_n_seasons.iterrows():
-    matches = sb.matches(competition_id = row["competition_id"], season_id = row["season_id"])
-    season_matches.append(matches[["match_id", "home_team", "away_team"]])
-match_info = pd.concat(season_matches, ignore_index = True)
-
-# Add match_info to shots 
-all_shots = all_shots.merge(match_info, on = "match_id", how = "left")
-all_shots["is_home"] = (all_shots["team"] == all_shots["home_team"]).astype(int)
-
-
-# Drop penalty shootouts (Period 5 in StatsBomb)
-# Not dropping full-time penalty kicks yet, as they are needed for below calculations
-
-shots_df = all_shots[all_shots["period"] != 5].copy()
-
-# Create features to track how many shots a player has already taken in a match and whether they have already scored
-
-# Sort shots by chronological order using StatsBomb "index" and assign 1 if the shot was a goal, 0 otherwise
-shots_df = shots_df.sort_values(["match_id", "index"]).reset_index(drop = True)
-shots_df["is_goal"] = (shots_df["shot_outcome"] == "Goal").astype(int)
-
-# Group shots by player (still per match) to count shots/goals
-player_in_match = shots_df.groupby(["match_id", "player_id"])
-shots_df["prior_shots_in_match"] = player_in_match.cumcount()
-shots_df["has_scored_in_match"] = ((player_in_match["is_goal"].cumsum() - shots_df["is_goal"]) > 0).astype(int)
-
-# Drop penalty kicks for final training dataset
-
-shots_df_no_pen = shots_df[shots_df["shot_type"] != "Penalty"].copy()
-
-# Test print
-
-#print(shots_df_no_pen[["match_id", "minute", "team", "player", "position", "shot_type", "shot_outcome", "is_home", "is_goal", "prior_shots_in_match", "has_scored_in_match"]].head(20))
-
-# Create df with only complete seasons (i.e. no seasons that only follow one team)
-
-sample_shots_df = shots_df_no_pen[(shots_df_no_pen["season_id"] == 27) & (shots_df_no_pen["competition_id"].isin([11, 2, 12, 7]))].copy()
-
-# Test print
-
-print(sample_shots_df[["competition_id", "season_id", "match_id", "home_team", "away_team", "minute", "team", "player", "shot_type", "shot_outcome"]])
-
 # Used to access df in other files
-sample_shots_df.to_pickle(os.path.join(SAVE_FOLDER, "complete_season_shots.pkl"))
+all_shots.to_pickle(os.path.join(SAVE_FOLDER, "all_shots.pkl"))
+

@@ -1,0 +1,211 @@
+"""
+Preprocessing.py: Preprocesses df from xgPredictor.py for featureSelection.py.
+
+
+"""
+
+# import statements
+import pandas as pd
+import numpy as np
+import os
+import warnings
+# suppresses error message for lack of credentials
+warnings.filterwarnings("ignore", message = "credentials were not supplied")
+# connects to statsbombpy
+from statsbombpy import sb
+
+# removes limit on number of columns in dataframe printed
+pd.set_option('display.max_columns', None)
+# prevents columns from wrapping onto now lines
+pd.set_option('display.width', None)
+
+# =====================================================================
+# CONSTANTS
+# =====================================================================
+
+SHOTS_FILE = os.path.join("shot_data", "all_shots.pkl")
+
+GOAL_X, GOAL_Y = 120.0, 40.0 # StatsBomb center goal coordinates, in yards
+HALF_GOAL_WIDTH = 4.0 # Goal is 8 yards wide
+
+# Candidate features
+NUMERIC_FEATURES = ["distance", "angle", "minute", "prior_shots_in_match"]
+BINARY_FEATURES = ["is_home", "has_scored_in_match", "shot_first_time", "shot_one_on_one",
+                   "shot_aerial_won", "under_pressure", "shot_open_goal", "shot_redirect",
+                   "shot_follows_dribble"]
+CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern"]
+
+# NOTE: 
+# Unused features: shot_outcome, shot_end_location, shot_statsbomb_xg, shot_deflected
+# Features to add: player position
+
+# Dictionary to condense specific positions into roles
+ROLES = {
+    # Forwards
+    "Center Forward": "Forward", "Left Center Forward": "Forward", "Right Center Forward": "Forward",
+    "Left Wing": "Forward", "Right Wing": "Forward", "Secondary Striker": "Forward",
+    # Midfielders
+    "Center Attacking Midfield": "Midfielder", "Left Attacking Midfield": "Midfielder",
+    "Right Attacking Midfield": "Midfielder", "Left Center Midfield": "Midfielder",
+    "Right Center Midfield": "Midfielder", "Center Midfield": "Midfielder",
+    "Left Midfield": "Midfielder", "Right Midfield": "Midfielder",
+    "Center Defensive Midfield": "Midfielder", "Left Defensive Midfield": "Midfielder",
+    "Right Defensive Midfield": "Midfielder",
+    # Defenders
+    "Center Back": "Defender", "Left Center Back": "Defender", "Right Center Back": "Defender",
+    "Left Back": "Defender", "Right Back": "Defender",
+    "Left Wing Back": "Defender", "Right Wing Back": "Defender", "Goalkeeper": "Defender",
+}
+
+# =====================================================================
+# FEATURE ENGINEERING FUNCTIONS
+# =====================================================================
+
+def add_match_info(shots_df):
+    # Store home/away teams as match_info
+    seasons_in_data = shots_df[["competition_id", "season_id"]].drop_duplicates()
+
+    season_matches = []
+    for _, row in seasons_in_data.iterrows():
+        matches = sb.matches(competition_id = row["competition_id"], season_id = row["season_id"])
+        season_matches.append(matches[["match_id", "home_team", "away_team"]])
+    match_info = pd.concat(season_matches, ignore_index = True)
+
+    # Add match_info to shots_df
+    shots_df = shots_df.merge(match_info, on = "match_id", how = "left")
+    shots_df["is_home"] = (shots_df["team"] == shots_df["home_team"]).astype(int)
+
+    return shots_df
+
+def add_prior_shots_info(shots_df):
+    # Create features to track how many shots a player has already taken in a match and whether they have already scored
+
+    # Sort shots by chronological order using StatsBomb "index" and assign 1 if the shot was a goal, 0 otherwise
+    shots_df = shots_df.sort_values(["match_id", "index"]).reset_index(drop = True)
+    shots_df["is_goal"] = (shots_df["shot_outcome"] == "Goal").astype(int)
+
+    # Group shots by player (still per match) to count shots/goals
+    player_in_match = shots_df.groupby(["match_id", "player_id"])
+    shots_df["prior_shots_in_match"] = player_in_match.cumcount()
+    shots_df["has_scored_in_match"] = ((player_in_match["is_goal"].cumsum() - shots_df["is_goal"]) > 0).astype(int)
+
+    return shots_df
+
+def add_location_features(shots_df):
+    # Create distance and angle features
+
+    # Distance to goal from the shot location [x, y]
+    x = shots_df["location"].str[0].astype(float)
+    y = shots_df["location"].str[1].astype(float)
+    dx = GOAL_X - x
+    dy = y - GOAL_Y
+    shots_df["distance"] = np.sqrt(dx ** 2 + dy ** 2)
+
+    # Angle in radians between the two posts as seen from the shot location
+    # NOTE: Use of np.arctan2 over np.arctan is important
+    shots_df["angle"] = np.arctan2(2 * HALF_GOAL_WIDTH * dx, dx ** 2 + dy ** 2 - HALF_GOAL_WIDTH ** 2)
+
+    return shots_df
+
+def add_player_role(shots_df):
+    # Maps player position to a general role
+    shots_df["player_role"] = shots_df["position"].map(ROLES)
+
+    return shots_df
+
+# =====================================================================
+# PREPROCESSING
+# =====================================================================
+
+def drop_non_shot_attributes(shots_df):
+    # Drop columns that are empty for every shot, these are usually related to other event types
+    shots_df = shots_df.dropna(axis = 1, how = "all")
+
+    return shots_df
+
+def drop_penalties(shots_df):
+    # Remove all penalty shots (penalty shootout = period 5 in StatsBomb)
+    shots_df = shots_df[shots_df["period"] != 5].copy()
+    shots_df = shots_df[shots_df["shot_type"] != "Penalty"].copy()
+
+    return shots_df
+
+def transform_categorical_features(shots_df):
+
+    # StatsBomb leaves True/False columns empty (NaN) when the answer is False
+    # Fill empty cells with False
+    for feature in BINARY_FEATURES:
+        if feature in shots_df.columns:
+            shots_df[feature] = shots_df[feature].fillna(False).astype(int)
+
+    # StatsBomb leaves unused Categorical features columns empty (NaN)
+    # Fill empty cells with "None"
+    for feature in CATEGORICAL_FEATURES:
+        if feature in shots_df.columns:
+            shots_df[feature] = shots_df[feature].fillna("None").astype(str)
+
+    return shots_df
+
+# =====================================================================
+# VALIDATION
+# =====================================================================
+
+def check_result(shots_df):
+
+    # Check drop_non_shot_attributes(shots_df) worked 
+    always_empty = shots_df.columns[shots_df.isna().all()].tolist()
+    print("Successfully dropped non-shot related features:", 0 == len(always_empty))
+
+    # Check add_match_info worked
+    print("Successfully merged match_info:", 0 == shots_df["home_team"].isna().sum())
+
+    # Check add_prior_shots_info worked
+    print("Successfully created prior_shots_in_match:", 0 == shots_df["prior_shots_in_match"].isna().sum())
+    print("Successfully created has_scored_in_match:", 0 == shots_df["has_scored_in_match"].isna().sum())
+
+    # Check add_location_features worked
+    print("Successfully created distance:", 0 == shots_df["distance"].isna().sum())
+    print("Successfully created angle:", 0 == shots_df["angle"].isna().sum())
+
+    # Check add_player_role worked
+    print("Successfully created player_role:", 0 == shots_df["player_role"].isna().sum())
+
+    # Check drop_penalties worked
+    print("Successfully removed penalties:", 0 == (shots_df["shot_type"] == "Penalty").sum())
+
+    # Check transform_categorical_features worked
+    binary_check = True
+    for feature in BINARY_FEATURES:
+        if feature in shots_df.columns and shots_df[feature].isna().sum() > 0:
+            binary_check = False
+    print("Successfully filled binary features:", binary_check)
+
+    cat_check = True
+    for feature in CATEGORICAL_FEATURES:
+        if feature in shots_df.columns and shots_df[feature].isna().sum() > 0:
+            cat_check = False
+    print("Successfully filled categorical features:", cat_check)
+    
+# =====================================================================
+# MAIN
+# =====================================================================
+
+def main():
+
+    shots_df = pd.read_pickle(SHOTS_FILE)
+
+    # Add features
+    shots_df = drop_non_shot_attributes(shots_df)
+    shots_df = add_match_info(shots_df)
+    shots_df = add_prior_shots_info(shots_df)
+    shots_df = add_location_features(shots_df)
+    shots_df = add_player_role(shots_df)
+    shots_df = drop_penalties(shots_df)
+    shots_df = transform_categorical_features(shots_df)
+
+    check_result(shots_df)
+    print(shots_df.columns.tolist())
+    #print(shots_df.sample(n = 3))
+
+if __name__ == "__main__":
+    main()
