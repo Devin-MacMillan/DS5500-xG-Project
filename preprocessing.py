@@ -21,10 +21,13 @@ import pandas as pd
 import numpy as np
 import os
 import warnings
-# suppresses error message for lack of credentials
-warnings.filterwarnings("ignore", message = "credentials were not supplied")
+
 # connects to statsbombpy
 from statsbombpy import sb
+
+# suppresses error message for lack of credentials
+warnings.filterwarnings("ignore", message = "credentials were not supplied")
+
 
 # removes limit on number of columns in dataframe printed
 pd.set_option('display.max_columns', None)
@@ -48,8 +51,8 @@ BINARY_FEATURES = ["is_home", "has_scored_in_match", "shot_first_time", "shot_on
 CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern", "player_role"]
 
 # Columns that are not needed AFTER feature engineering
-UNNEEDED_COLUMNS = ["type", "timestamp", "duration", "off_camera", "period", "position", 
-                    "shot_outcome","shot_end_location", "shot_deflected", "shot_saved_off_target", 
+UNNEEDED_COLUMNS = ["type", "timestamp", "duration", "off_camera", "period", "position",
+                    "shot_outcome","shot_end_location", "shot_deflected", "shot_saved_off_target",
                     "shot_saved_to_post", "out"]
 
 # Complete men's league seasons (every team included): La Liga, Premier League, Serie A, Ligue 1 2015/16
@@ -185,7 +188,7 @@ def check_result(shots_df):
     # Check number of seasons kept
     print("Number of seasons kept:", shots_df[["competition_id", "season_id"]].drop_duplicates().shape[0])
 
-    # Check drop_non_shot_attributes(shots_df) worked 
+    # Check drop_non_shot_attributes(shots_df) worked
     always_empty = shots_df.columns[shots_df.isna().all()].tolist()
     print("Successfully dropped non-shot related features:", 0 == len(always_empty))
 
