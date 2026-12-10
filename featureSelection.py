@@ -119,3 +119,36 @@ def format_category_names(columns):
     # Convert sseparated categorical feature names back into their original names and recombines them for clear printing
 
     return ", ".join(sorted({rename_to_category(c) for c in columns}))
+
+
+
+
+
+
+# =====================================================================
+# TURNS FORWARD AND BACKWARD PASSES INTO A TABLE OF STEPS
+# =====================================================================
+
+def forward_steps(path, baseline_loss):
+    # determines the order in which features were added, the log loss after each step, and the improvement from adding
+    # each feature
+
+    # puts the path dict's keys in order so we know the order in which features were added
+    num_features = sorted(path)
+    steps = []
+    # before the first feature was added, log loss is the baseline value
+    all_previous_features, previous_log_loss = set(), baseline_loss()
+    for num in num_features:
+        features_used, loss = path[num]
+
+        # NOTE: MAYBE NEED TO CHECK IF THE format_category_names() FUNCTION WORKS AS INTENDED FOR THIS
+        steps.append({"step": len(steps) + 1, "features_added": format_category_names(features_used - all_previous_features), "log_loss_after": loss, "improvement": previous_log_loss - loss})
+        all_previous_features, previous_log_loss = features_used, loss
+    steps = pd.DataFrame(steps)
+
+    # keeps all the steps that improve the log loss
+    too_small_improvement = steps["improvement"] < MIN_IMPROVEMENT
+    stop = too_small_improvement.idxmax() if too_small_improvement.any() else len(steps)
+    steps["selected"] = steps.index < stop
+    selected_features = path[num_features[stop - 1]][0] if stop > 0 else set()
+    return steps, selected_features
