@@ -1,13 +1,20 @@
 """
 featureSelection.py: Selects best features for model training using forward selection and backwards elimination.
 
+Uses mlxtend SequentialFeatureSelector. Find more info here: https://rasbt.github.io/mlxtend/user_guide/feature_selection/SequentialFeatureSelector/
+
 Data Transformation:
 - Adapts df to work with log reg by one-hot encoding categorical attributes
 - Groups one-hot encoded attributes with their original category
 - Scales columns (see make_model())
 
 Mlxtend Sequential Feature Selector:
-- 
+- Runs forward selection starting with no features
+- Runs backward selection starting with all features
+- Keeps categorical variables' one-hot encoded columns grouped, so they are added/removed together
+- Scored candidates with cross validated log loss
+- Folds grouped by match to prevent shots from the same match appearing in both training and test samples
+- Prints each step of both selectors
 """
 import os
 import time
@@ -16,8 +23,9 @@ import warnings
 import numpy as np
 import pandas as pd
 from mlxtend.feature_selection import SequentialFeatureSelector
+from sklearn.dummy import DummyClassifier
+from sklearn.model_selection import GroupKFold, cross_val_score
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -87,6 +95,18 @@ def make_model():
     # Set up logistic regression model, scale columns
     return Pipeline([("scale", StandardScaler()),("logreg", LogisticRegression())])
 
+
+def make_cv():
+    # Ensures same folds are used for the baseline and both directions, allowing comparable log losses
+    return GroupKFold()
+
+
+def baseline_log_loss(X, y, match_ids):
+    # Log loss of a model without features, basically just % of sample shots that result in goals
+    # Used for the first step of selection
+    scores = cross_val_score(DummyClassifier(strategy = "prior"), X, y, groups = match_ids, cv = make_cv(), scoring = "neg_log_loss")
+    return -scores.mean()
+
 # =====================================================================
 # RUN MLXTEND SEQUENTIAL FEATURE SELECTOR
 # =====================================================================
@@ -104,10 +124,10 @@ def run_selection(X, y, match_ids, forward, feature_groups):
         forward = forward,
         floating = False,
         scoring = "neg_log_loss",
-        cv = GroupKFold(),  # Groups shots by match_ids
+        cv = make_cv(),
         feature_groups = feature_groups,
     )
-    selector.fit(X, y, groups = match_ids)
+    selector.fit(X, y, groups = match_ids) # Groups shots by match_ids
 
     # Record each step taken and the associated log loss
     selection_record = {}
@@ -116,14 +136,9 @@ def run_selection(X, y, match_ids, forward, feature_groups):
     return selection_record
 
 def format_category_names(columns):
-    # Convert sseparated categorical feature names back into their original names and recombines them for clear printing
+    # Convert separated categorical feature names back into their original names and recombines them for clear printing
 
     return ", ".join(sorted({rename_to_category(c) for c in columns}))
-
-
-
-
-
 
 # =====================================================================
 # TURNS FORWARD AND BACKWARD PASSES INTO A TABLE OF STEPS
@@ -137,7 +152,7 @@ def forward_steps(path, baseline_loss):
     num_features = sorted(path)
     steps = []
     # before the first feature was added, log loss is the baseline value
-    all_previous_features, previous_log_loss = set(), baseline_loss()
+    all_previous_features, previous_log_loss = set(), baseline_loss
     for num in num_features:
         features_used, loss = path[num]
 
@@ -152,3 +167,71 @@ def forward_steps(path, baseline_loss):
     steps["selected"] = steps.index < stop
     selected_features = path[num_features[stop - 1]][0] if stop > 0 else set()
     return steps, selected_features
+
+def backward_steps(path):
+    # determines the order in which features were removed, the log loss after each step, and how much log loss went
+    # up from removing each feature
+    # Negative cost means removing the feature actually made the model better
+
+    # puts the path dict's keys in descending order, full model first and then getting smaller
+    num_features = sorted(path, reverse = True)
+    full_features, full_loss = path[num_features[0]]
+    steps = [{"step": 0, "features_removed": "(start: all features)", "log_loss_after": full_loss, "cost": 0.0}]
+    previous_features, previous_log_loss = full_features, full_loss
+    for num in num_features[1:]:
+        features_used, loss = path[num]
+        steps.append({"step": len(steps), "features_removed": format_category_names(previous_features - features_used), "log_loss_after": loss, "cost": loss - previous_log_loss})
+        previous_features, previous_log_loss = features_used, loss
+    steps = pd.DataFrame(steps)
+
+    # keeps removing features until log loss gets bigger (more than MIN_IMPROVEMENT)
+    too_costly = steps["cost"] >= MIN_IMPROVEMENT
+    stop = too_costly.idxmax() if too_costly.any() else len(steps) # Keeps the feature from the first costly removal step
+    steps["removed"] = (steps.index > 0) & (steps.index < stop)
+    selected_features = set(path[num_features[stop - 1]][0])
+    return steps, selected_features
+
+# =====================================================================
+# MAIN
+# =====================================================================
+
+def print_selected(title, selected_features, reference):
+    # Prints the final feature set
+    names = sorted({rename_to_category(c) for c in selected_features})
+    print(f"{title} Selected features:")
+    for name in names:
+        ref_level = f"  (Reference level: {reference[name]})" if name in reference else "" 
+        print(f"  - {name}{ref_level}") # Prints what was used as ref level for categorical variables, nothing for numeric or binary variables
+    print()    
+
+def main():
+
+    shots_df = pd.read_pickle(SHOTS_FILE)
+
+    X, reference = feature_table(shots_df)
+    y = shots_df["is_goal"].astype(int)
+    match_ids = shots_df["match_id"].to_numpy()
+    feature_groups = make_feature_groups(X)    
+
+    baseline = baseline_log_loss(X, y, match_ids)
+    print(f"Baseline log loss (predicts average goal rate): {baseline}")
+
+    forward_path = run_selection(X, y, match_ids, forward = True, feature_groups = feature_groups)
+    forward_table, forward_selected = forward_steps(forward_path, baseline)
+    print(forward_table.to_string(index = False)) # index = False removes index row from pandas df printing
+    print_selected("Forward Selection", forward_selected, reference)
+
+    backward_path = run_selection(X, y, match_ids, forward = False, feature_groups = feature_groups)
+    backward_table, backward_selected = backward_steps(backward_path)
+    print(backward_table.to_string(index = False))
+    print_selected("Backward Elimination", backward_selected, reference)
+    
+
+    forward_features = {rename_to_category(c) for c in forward_selected}
+    backward_features = {rename_to_category(c) for c in backward_selected}
+    print("Selected by both:", ", ".join(sorted(forward_features & backward_features)) or "none")
+    print("Forward only:", ", ".join(sorted(forward_features - backward_features)) or "none")
+    print("Backward only:", ", ".join(sorted(backward_features - forward_features)) or "none")
+
+if __name__ == "__main__":
+    main()
