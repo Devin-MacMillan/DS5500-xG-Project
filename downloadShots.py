@@ -1,7 +1,5 @@
 # downloadShots.py
 
-# NOTE: NOT READY TO DO MUCH YET, BUT FIGURED I'D UPLOAD TO SHOW WHAT I'M WORKING ON
-
 # import statements
 import pandas as pd
 import numpy as np
@@ -83,7 +81,7 @@ else:
 
 
 # downloads the missing seasons of data, used AI help for loop/time code once more
-for _, row in to_download.iterrows(): 
+for _, row in to_download.iterrows():
     print(f"Downloading {row["competition_name"]} {row["season_name"]} {row["num_matches"]} matches")
 
     season_start_time = time.time()
