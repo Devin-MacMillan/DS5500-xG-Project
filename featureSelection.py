@@ -16,18 +16,23 @@ Mlxtend Sequential Feature Selector:
 - Folds grouped by match to prevent shots from the same match appearing in both training and test samples
 - Prints each step of both selectors
 """
+# import statements
 import os
 import time
 import warnings
+import pickle
 
 import numpy as np
 import pandas as pd
 from mlxtend.feature_selection import SequentialFeatureSelector
 from sklearn.dummy import DummyClassifier
-from sklearn.model_selection import GroupKFold, cross_val_score
+from sklearn.model_selection import GroupKFold, cross_val_score, GroupShuffleSplit
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+
+# suppresses error "Unknown solver options: iprint"
+warnings.filterwarnings("ignore", message="Unknown solver options: iprint")
 
 # removes limit on number of columns in dataframe printed
 pd.set_option('display.max_columns', None)
@@ -48,8 +53,8 @@ BINARY_FEATURES = ["is_home", "has_scored_in_match", "shot_first_time", "shot_on
 CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern", "player_role"]
 
 # Mlxtend constants
- 
-# Probably remove this so it can never be toggled off 
+
+# Probably remove this so it can never be toggled off
 #USE_FEATURE_GROUPS = True # Keeps categorical features "together"
 MIN_IMPROVEMENT = 0.0005   # NOTE: Decide what we want here
 
@@ -112,7 +117,7 @@ def baseline_log_loss(X, y, match_ids):
 # =====================================================================
 
 def run_selection(X, y, match_ids, forward, feature_groups):
-    # Runs forward selection or backward elimiation and shows the steps taken
+    # Runs forward selection or backward elimination and shows the steps taken
     # Pass function forward = True for forward selection, or forward = False for backward elimination
     # X is the feature table
     # y is the target column (is_goal)
@@ -132,7 +137,12 @@ def run_selection(X, y, match_ids, forward, feature_groups):
     # Record each step taken and the associated log loss
     selection_record = {}
     for n_features, step in selector.subsets_.items():
-        selection_record[n_features] = (set(step["feature_names"]), -step["avg_score"]) #avg_score is negative log loss
+        # fixed an error "KeyError: 'feature_names'"
+        feature_names = [X.columns[i] for i in step["feature_idx"]]
+        selection_record[n_features] = (set(feature_names), -step["avg_score"])
+
+
+        # selection_record[n_features] = (set(step["feature_names"]), -step["avg_score"]) #avg_score is negative log loss
     return selection_record
 
 def format_category_names(columns):
@@ -159,11 +169,14 @@ def forward_steps(path, baseline_loss):
         # NOTE: MAYBE NEED TO CHECK IF THE format_category_names() FUNCTION WORKS AS INTENDED FOR THIS
         steps.append({"step": len(steps) + 1, "features_added": format_category_names(features_used - all_previous_features), "log_loss_after": loss, "improvement": previous_log_loss - loss})
         all_previous_features, previous_log_loss = features_used, loss
+    # turns list of dictionaries into a dataframe/table
     steps = pd.DataFrame(steps)
 
-    # keeps all the steps that improve the log loss
+    # keeps all the steps that improve the log loss by more than the threshold
     too_small_improvement = steps["improvement"] < MIN_IMPROVEMENT
+    # if all steps are larger than the threshold, they're all kept
     stop = too_small_improvement.idxmax() if too_small_improvement.any() else len(steps)
+    # selects the features that help reduce log loss by at least the threshold
     steps["selected"] = steps.index < stop
     selected_features = path[num_features[stop - 1]][0] if stop > 0 else set()
     return steps, selected_features
@@ -182,6 +195,7 @@ def backward_steps(path):
         features_used, loss = path[num]
         steps.append({"step": len(steps), "features_removed": format_category_names(previous_features - features_used), "log_loss_after": loss, "cost": loss - previous_log_loss})
         previous_features, previous_log_loss = features_used, loss
+    # turns list of dictionaries into a dataframe/table
     steps = pd.DataFrame(steps)
 
     # keeps removing features until log loss gets bigger (more than MIN_IMPROVEMENT)
@@ -200,9 +214,9 @@ def print_selected(title, selected_features, reference):
     names = sorted({rename_to_category(c) for c in selected_features})
     print(f"{title} Selected features:")
     for name in names:
-        ref_level = f"  (Reference level: {reference[name]})" if name in reference else "" 
+        ref_level = f"  (Reference level: {reference[name]})" if name in reference else ""
         print(f"  - {name}{ref_level}") # Prints what was used as ref level for categorical variables, nothing for numeric or binary variables
-    print()    
+    print()
 
 def main():
 
@@ -211,21 +225,49 @@ def main():
     X, reference = feature_table(shots_df)
     y = shots_df["is_goal"].astype(int)
     match_ids = shots_df["match_id"].to_numpy()
-    feature_groups = make_feature_groups(X)    
+
+
+    # splits data into training and test set (by match_ids) before feature selection and model training
+    groupShuffleSplit = GroupShuffleSplit(n_splits = 1, test_size = 0.2, random_state = 42)
+    training_index, test_index = next(groupShuffleSplit.split(X, y, groups=match_ids))
+
+    # saves the training and test sets as .pkl files for model training
+    for name, index in [("train", training_index), ("test", test_index)]:
+        split_df = X.iloc[index].copy()
+        split_df["is_goal"] = y.iloc[index].to_numpy()
+        split_df["match_id"] = match_ids[index]
+        if name == "test":
+            split_df["shot_statsbomb_xg"] = shots_df["shot_statsbomb_xg"].iloc[index].to_numpy()
+        filename = f"{name}_shots.pkl"
+        split_df.to_pickle(os.path.join("shot_data", filename))
+
+    # makes sure only the training data is used for feature selection (to prevent data leakage)
+    X = X.iloc[training_index].reset_index(drop = True)
+    y = y.iloc[training_index].reset_index(drop = True)
+    match_ids = match_ids[training_index]
+    feature_groups = make_feature_groups(X)
+
 
     baseline = baseline_log_loss(X, y, match_ids)
     print(f"Baseline log loss (predicts average goal rate): {baseline}")
+    print()
 
     forward_path = run_selection(X, y, match_ids, forward = True, feature_groups = feature_groups)
     forward_table, forward_selected = forward_steps(forward_path, baseline)
+    print("Forward Selection steps:")
     print(forward_table.to_string(index = False)) # index = False removes index row from pandas df printing
     print_selected("Forward Selection", forward_selected, reference)
 
+    # save forward selection features as a .pkl file
+    with open(os.path.join("shot_data", "selected_features.pkl"), "wb") as f:
+        pickle.dump(sorted(forward_selected), f)
+
     backward_path = run_selection(X, y, match_ids, forward = False, feature_groups = feature_groups)
     backward_table, backward_selected = backward_steps(backward_path)
+    print("Backward Elimination steps:")
     print(backward_table.to_string(index = False))
     print_selected("Backward Elimination", backward_selected, reference)
-    
+
 
     forward_features = {rename_to_category(c) for c in forward_selected}
     backward_features = {rename_to_category(c) for c in backward_selected}
@@ -233,5 +275,7 @@ def main():
     print("Forward only:", ", ".join(sorted(forward_features - backward_features)) or "none")
     print("Backward only:", ", ".join(sorted(backward_features - forward_features)) or "none")
 
+
 if __name__ == "__main__":
     main()
+
