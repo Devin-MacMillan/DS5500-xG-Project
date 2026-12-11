@@ -7,6 +7,7 @@ trainModel.py: Trains a logistic regression model on the selected features in th
 - creates very basic predictor for baseline comparison
 - reports results for the baseline, our model, and the statsbomb predictor
 - checks calibration relative to actual goal rate
+- plots calibration curve
 """
 
 # import statements
@@ -18,8 +19,9 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import log_loss, roc_auc_score
-from sklearn.calibration import calibration_curve
+from sklearn.metrics import log_loss, roc_auc_score, brier_score_loss
+from sklearn.calibration import calibration_curve, CalibrationDisplay
+import matplotlib.pyplot as plt
 
 # suppresses error "Unknown solver options: iprint"
 warnings.filterwarnings("ignore", message="Unknown solver options: iprint")
@@ -55,15 +57,37 @@ baseline_avg_predictions = [train_df["is_goal"].mean()] * len(test_df)
 print(f"Baseline log loss: {log_loss(test_df["is_goal"], baseline_avg_predictions):.4f}")
 print(f"Model log loss: {log_loss(test_df["is_goal"], test_predictions):.4f}")
 print(f"Statsbomb xg log loss: {log_loss(test_df["is_goal"], test_df["shot_statsbomb_xg"]):.4f}")
+print()
+print(f"Baseline Brier Score: {brier_score_loss(test_df["is_goal"], baseline_avg_predictions):.4f}")
+print(f"Model Brier Score: {brier_score_loss(test_df["is_goal"], test_predictions):.4f}")
+print(f"Statsbomb xg Brier Score: {brier_score_loss(test_df["is_goal"], test_df["shot_statsbomb_xg"]):.4f}")
+print()
+print(f"Baseline ROC AUC: {roc_auc_score(test_df["is_goal"], baseline_avg_predictions):.4f}")
 print(f"Model ROC AUC: {roc_auc_score(test_df["is_goal"], test_predictions):.4f}")
 print(f"Statsbomb xg ROC AUC: {roc_auc_score(test_df["is_goal"], test_df["shot_statsbomb_xg"]):.4f}")
 print()
 
 # tests calibration (i.e. for probability of p, do roughly p proportion of those shots lead to goals?)
 # creating bins with equal number of shots using strategy="quantile"
-actual_goal_rate, predicted_goal_rate = calibration_curve(test_df["is_goal"], test_predictions, n_bins=10, strategy="quantile")
+actual_goal_rate, predicted_goal_rate = calibration_curve(test_df["is_goal"], test_predictions, n_bins=15, strategy="quantile")
 print("Calibration curve (predicted, actual goal rate):")
 for predicted_rate, actual_rate in zip(predicted_goal_rate, actual_goal_rate):
     print(f"{predicted_rate:.4f}, {actual_rate:.4f}")
 
+
+# plots calibration curve for our model and the Statsbomb xg model
+figure, axes = plt.subplots(figsize=(10, 10))
+CalibrationDisplay.from_predictions(test_df["is_goal"], test_predictions, n_bins=15, strategy="quantile", name="Our Model", ax=axes, marker="o", color="forestgreen")
+CalibrationDisplay.from_predictions(test_df["is_goal"], test_df["shot_statsbomb_xg"], n_bins=15, strategy="quantile", name="Statsbomb xg", ax=axes, marker="o", color="firebrick")
+# adds titled to plot
+axes.set_xlabel("Predicted xG")
+axes.set_ylabel("Actual Goal Rate")
+plt.title("Calibration Curve (15 bins)")
+# crops it to reduce whitespace
+axes.set_xlim(0, 0.6)
+axes.set_ylim(0, 0.6)
+axes.set_aspect("equal")
+plt.tight_layout()
+plt.savefig("CalibrationCurve.png")
+plt.show()
 
