@@ -1,5 +1,10 @@
-# downloadShots.py
+"""
+downloadShots.py: Downloads shot events data from StatsBomb
 
+This file should be run first.
+
+Caution: initial download takes 60-70 minutes
+"""
 # import statements
 import pandas as pd
 import numpy as np
@@ -10,8 +15,6 @@ import warnings
 warnings.filterwarnings("ignore", message = "credentials were not supplied")
 # connects to statsbombpy
 from statsbombpy import sb
-# SUGGESTION: this line is redundant -- see lines 49 and 52, competition is set again before being used
-#competitions = sb.competitions()
 
 
 # removes limit on number of columns in dataframe printed
@@ -88,11 +91,9 @@ for _, row in to_download.iterrows():
 
     current_season_matches = sb.matches(competition_id = row["competition_id"], season_id = row["season_id"])
     current_season_shots = []
-    for match_id in current_season_matches["match_id"]: # SUGGESTION: iirc it is poor form to use id as a variable name because a fucntion called id() exists
+    for match_id in current_season_matches["match_id"]: 
         match_events = sb.events(match_id = match_id)
         match_shots = match_events[match_events["type"] == "Shot"].copy()
-        # SUGGESTION: I think match_id is already stored for each shot, so line below is redundant
-        #match_shots["shot_id"] = id
         current_season_shots.append(match_shots)
 
     # combines dataframes of each match's shots into a single one for the whole season, renumbers

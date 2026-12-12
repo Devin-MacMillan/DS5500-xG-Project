@@ -1,10 +1,13 @@
 """
 Preprocessing.py: Preprocesses df from downloadShots.py for featureSelection.py.
 
+- Run after downloadShots.py and downloadKeyPasses.py
+
 Feature Engineering:
 - Adds location-based features angle and distance
 - Adds player shot info, prior_shots_in_match and has_scored_in_match
 - Condenses position into new player_role attribute
+- Adds assist_type from each shot's key pass (needs downloadKeyPasses.py to be run first)
 - Adds is_goal binary attribute to serve as output for training
 
 Data Cleaning:
@@ -39,6 +42,7 @@ pd.set_option('display.width', None)
 # =====================================================================
 
 SHOTS_FILE = os.path.join("shot_data", "all_shots.pkl")
+KEY_PASSES_FILE = os.path.join("shot_data", "key_passes.pkl")
 
 GOAL_X, GOAL_Y = 120.0, 40.0 # StatsBomb center goal coordinates, in yards
 HALF_GOAL_WIDTH = 4.0 # Goal is 8 yards wide
@@ -48,7 +52,10 @@ NUMERIC_FEATURES = ["distance", "angle", "minute", "prior_shots_in_match"]
 BINARY_FEATURES = ["is_home", "has_scored_in_match", "shot_first_time", "shot_one_on_one",
                    "shot_aerial_won", "under_pressure", "shot_open_goal", "shot_redirect",
                    "shot_follows_dribble"]
-CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern", "player_role"]
+CATEGORICAL_FEATURES = ["shot_body_part", "shot_type", "shot_technique", "play_pattern", "player_role", "assist_type"]
+
+# Pass types that count as a set piece assist
+SET_PIECE_PASS_TYPES = ["Corner", "Free Kick", "Throw-in"]
 
 # Columns that are not needed AFTER feature engineering
 UNNEEDED_COLUMNS = ["type", "timestamp", "duration", "off_camera", "period", "position",
@@ -133,6 +140,40 @@ def add_player_role(shots_df):
 
     return shots_df
 
+def add_assist_type(shots_df):
+    # Classifies the pass that led to each shot (its key pass)
+    # Checked in order, so a cross from a corner counts as "Set Piece", not "Cross":
+    #   No Assist    - no key pass (rebounds, dribbles, loose balls, direct free kicks)
+    #   Set Piece    - corner, free kick or throw-in
+    #   Cross        - any other cross
+    #   Cut Back     - pulled back from near the byline
+    #   Through Ball - played into space behind the defence
+    #   Other Pass   - any other pass
+    key_passes = pd.read_pickle(KEY_PASSES_FILE).rename(columns = {"id": "shot_key_pass_id"})
+    key_passes = key_passes.drop(columns = ["pass_assisted_shot_id"])
+    shots_df = shots_df.merge(key_passes, on = "shot_key_pass_id", how = "left")
+
+    has_key_pass = shots_df["shot_key_pass_id"].notna()
+    # Every pass has a pass_height, so a shot with a key pass id but no pass_height means its pass wasn't found
+    missing_passes = (has_key_pass & shots_df["pass_height"].isna()).sum()
+    print("Successfully matched all key passes:", missing_passes == 0, f"({missing_passes} missing)")
+
+    is_set_piece = shots_df["pass_type"].isin(SET_PIECE_PASS_TYPES)
+    is_cross = shots_df["pass_cross"].fillna(False).astype(bool)
+    is_cut_back = shots_df["pass_cut_back"].fillna(False).astype(bool)
+    is_through_ball = (shots_df["pass_through_ball"].fillna(False).astype(bool)
+                       | (shots_df["pass_technique"] == "Through Ball"))
+
+    shots_df["assist_type"] = np.select(
+        [~has_key_pass, is_set_piece, is_cross, is_cut_back, is_through_ball],
+        ["No Assist", "Set Piece", "Cross", "Cut Back", "Through Ball"],
+        default = "Other Pass")
+
+    # Pass columns are only needed to build assist_type
+    shots_df = shots_df.drop(columns = [c for c in key_passes.columns if c != "shot_key_pass_id"])
+
+    return shots_df
+
 # =====================================================================
 # PREPROCESSING
 # =====================================================================
@@ -206,6 +247,9 @@ def check_result(shots_df):
     # Check add_player_role worked
     print("Successfully created player_role:", 0 == shots_df["player_role"].isna().sum())
 
+    # Check add_assist_type worked (key pass matching is checked inside add_assist_type)
+    print("Assist types:\n", shots_df["assist_type"].value_counts())
+
     # Check drop_penalties worked
     print("Successfully removed penalties:", 0 == (shots_df["shot_type"] == "Penalty").sum())
 
@@ -237,6 +281,7 @@ def main():
     shots_df = add_prior_shots_info(shots_df)
     shots_df = add_location_features(shots_df)
     shots_df = add_player_role(shots_df)
+    shots_df = add_assist_type(shots_df)
     shots_df = drop_penalties(shots_df)
     shots_df = transform_categorical_features(shots_df)
     shots_df = drop_unneeded_attributes(shots_df)
